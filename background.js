@@ -51,6 +51,29 @@ function updateBadge(count) {
   }
 }
 
+// Restore the persisted ruleset state whenever the service worker starts.
+// Static rulesets can otherwise come back enabled after a browser restart even
+// when the user has paused CleanTube.
+function syncExtensionState() {
+  chrome.storage.local.get(['enabled', 'adsBlockedCount'], (data) => {
+    const enabled = data.enabled !== false;
+    const count = Number.isFinite(data.adsBlockedCount) ? data.adsBlockedCount : 0;
+
+    if (count > 500) {
+      chrome.storage.local.set({ adsBlockedCount: 0, timeSavedSeconds: 0 }, () => {
+        updateRulesetState(enabled);
+        updateBadge(0);
+      });
+      return;
+    }
+
+    updateRulesetState(enabled);
+    updateBadge(count);
+  });
+}
+
+chrome.runtime.onStartup.addListener(syncExtensionState);
+
 // Handle messages from content script and popup
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'AD_BLOCKED') {
@@ -76,20 +99,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true; // Keep message channel open for async response
   } else if (message.action === 'TOGGLE_RULES') {
-    updateRulesetState(message.enabled);
+    updateRulesetState(message.enabled === true);
     sendResponse({ status: 'ok' });
   }
 });
 
-// Clean up runaway counts from previous bug and sync badge
-chrome.storage.local.get(['adsBlockedCount'], (data) => {
-  if (data && data.adsBlockedCount) {
-    if (data.adsBlockedCount > 500) {
-      chrome.storage.local.set({ adsBlockedCount: 0, timeSavedSeconds: 0 }, () => {
-        updateBadge(0);
-      });
-    } else {
-      updateBadge(data.adsBlockedCount);
-    }
-  }
-});
+// Sync state for the initial service-worker load as well as browser startup.
+syncExtensionState();

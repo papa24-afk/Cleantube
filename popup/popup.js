@@ -13,12 +13,62 @@ document.addEventListener('DOMContentLoaded', () => {
   const statusIndicator = document.getElementById('statusIndicator');
   const statusText = document.getElementById('statusText');
   const masterStatusDesc = document.getElementById('masterStatusDesc');
+  const versionElem = document.getElementById('version');
 
   const blockedCountElem = document.getElementById('blockedCount');
   const timeSavedElem = document.getElementById('timeSaved');
 
   const refreshTabBtn = document.getElementById('refreshTabBtn');
   const resetStatsBtn = document.getElementById('resetStatsBtn');
+
+  function isYouTubeUrl(url) {
+    try {
+      const hostname = new URL(url).hostname;
+      return hostname === 'youtube.com' || hostname.endsWith('.youtube.com');
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setDisplayedVersion() {
+    if (versionElem && chrome.runtime && chrome.runtime.getManifest) {
+      versionElem.textContent = `v${chrome.runtime.getManifest().version}`;
+    }
+  }
+
+  function checkCurrentTabConnection() {
+    if (!chrome.tabs || !chrome.tabs.query) return;
+
+    if (!masterToggle.checked) {
+      masterStatusDesc.textContent = 'Protection disabled';
+      return;
+    }
+
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs && tabs[0];
+      if (!tab || !isYouTubeUrl(tab.url)) {
+        masterStatusDesc.textContent = 'Open YouTube to verify protection';
+        return;
+      }
+
+      try {
+        chrome.tabs.sendMessage(tab.id, { action: 'PING' }, (response) => {
+          if (chrome.runtime.lastError || !response || response.ready !== true) {
+            masterStatusDesc.textContent = 'Reload this YouTube tab to connect';
+            return;
+          }
+          const currentVersion = chrome.runtime.getManifest().version;
+          if (response.version !== currentVersion) {
+            masterStatusDesc.textContent = 'Reload this YouTube tab to update';
+            return;
+          }
+          masterStatusDesc.textContent = `Connected to this YouTube tab (${currentVersion})`;
+        });
+      } catch (e) {
+        masterStatusDesc.textContent = 'Reload this YouTube tab to connect';
+      }
+    });
+  }
 
   // Format seconds into a friendly human-readable string
   function formatTime(seconds) {
@@ -49,15 +99,18 @@ document.addEventListener('DOMContentLoaded', () => {
   // Broadcast settings change to active tabs
   function broadcastSettings(config) {
     if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.query) {
-      chrome.tabs.query({ url: '*://*.youtube.com/*' }, (tabs) => {
+      chrome.tabs.query({ url: ['*://youtube.com/*', '*://*.youtube.com/*'] }, (tabs) => {
         tabs.forEach((tab) => {
           if (tab.id) {
-            chrome.tabs.sendMessage(tab.id, {
-              action: 'SETTINGS_UPDATED',
-              config: config
-            }).catch(() => {
-              // Ignore tabs that haven't initialized content script
-            });
+            try {
+              chrome.tabs.sendMessage(tab.id, {
+                action: 'SETTINGS_UPDATED',
+                config: config
+              }, () => {
+                // Ignore tabs that have not initialized the content script.
+                void chrome.runtime.lastError;
+              });
+            } catch (e) {}
           }
         });
       });
@@ -99,6 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ['enabled', 'autoSkip', 'fastForward', 'hideBanners', 'bypassPopup'],
           (config) => {
             broadcastSettings(config);
+            checkCurrentTabConnection();
           }
         );
       });
@@ -140,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refreshTabBtn.addEventListener('click', () => {
     if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.query) {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        if (tabs && tabs[0] && tabs[0].url && tabs[0].url.includes('youtube.com')) {
+        if (tabs && tabs[0] && isYouTubeUrl(tabs[0].url)) {
           chrome.tabs.reload(tabs[0].id);
         } else {
           // Open YouTube if not already on it
@@ -177,5 +231,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Initial load
+  setDisplayedVersion();
   loadConfig();
+  checkCurrentTabConnection();
 });

@@ -6,6 +6,8 @@
 (function () {
   'use strict';
 
+  const CLEAN_TUBE_BUILD = '1.1.33';
+
   let config = {
     enabled: true,
     autoSkip: true,
@@ -15,9 +17,13 @@
   };
 
   let isHandlingAd = false;
-  let userPlaybackRate = 1.0;
-  let userWasMuted = false;
   let lastReportedTime = 0;
+  let lastDialogCheck = 0;
+  let lastFallbackCheck = 0;
+  let fallbackAdSeen = false;
+
+
+
 
   // 1. Load stored settings and sync changes
   function initConfig() {
@@ -38,20 +44,52 @@
         }
       );
 
-      chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local') {
-          for (const key in changes) {
-            if (key in config) {
-              config[key] = changes[key].newValue;
+      if (chrome.storage.onChanged && chrome.storage.onChanged.addListener) {
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === 'local') {
+            for (const key in changes) {
+              if (key in config) {
+                config[key] = changes[key].newValue;
+              }
             }
+            applyConfig();
           }
+        });
+      }
+
+      // The popup sends this message immediately after saving settings. The
+      // storage listener remains the source of truth, while this path makes
+      // the UI react without waiting for a storage event in older Chromium.
+      if (chrome.runtime && chrome.runtime.onMessage && chrome.runtime.onMessage.addListener) {
+        chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+          if (message && message.action === 'PING') {
+            sendResponse({ ready: true, version: CLEAN_TUBE_BUILD });
+            return;
+          }
+
+          if (!message || message.action !== 'SETTINGS_UPDATED' || !message.config) return;
+
+          const nextConfig = message.config;
+          ['enabled', 'autoSkip', 'fastForward', 'hideBanners', 'bypassPopup'].forEach((key) => {
+            if (typeof nextConfig[key] === 'boolean') {
+              config[key] = nextConfig[key];
+            }
+          });
           applyConfig();
-        }
-      });
+        });
+      }
     }
   }
 
   function applyConfig() {
+    window.dispatchEvent(new CustomEvent('cleantube-config', {
+      detail: {
+        enabled: config.enabled,
+        autoSkip: config.autoSkip,
+        fastForward: config.fastForward
+      }
+    }));
+
     const styleId = 'cleantube-custom-styles';
     let styleTag = document.getElementById(styleId);
 
@@ -60,7 +98,7 @@
         styleTag = document.createElement('style');
         styleTag.id = styleId;
         styleTag.textContent = `
-          #masthead-ad, ytd-ad-slot-renderer, .ytp-ad-overlay-container,
+          #masthead-ad, ytd-ad-slot-renderer,
           ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer,
           ytd-promoted-video-renderer, ytd-compact-promoted-video-renderer,
           .ytp-ad-message-container, ytd-action-companion-ad-renderer,
@@ -77,7 +115,8 @@
 
   // Helper to find video element
   function getVideo() {
-    return document.querySelector('#movie_player video') ||
+    return document.querySelector('#movie_player video.html5-main-video') ||
+           document.querySelector('#movie_player video') ||
            document.querySelector('.html5-video-player video') ||
            document.querySelector('video');
   }
@@ -176,11 +215,24 @@
     const player = document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
     if (!player) return false;
 
-    // Signal A: Player class names (the definitive in-stream ad indicator)
-    if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
+    // Signal A: YouTube's player state and player classes.
+    if (player.classList.contains('ad-showing') ||
+        player.classList.contains('ad-interrupting') ||
+        player.classList.contains('ytp-ad-overlay-open')) {
       return true;
     }
 
+    // Signals B and C measure elements, which forces a layout. While no ad
+    // has been found, run them at most once a second so normal playback
+    // doesn't trigger layout work several times a second during scrolling.
+    const now = Date.now();
+    if (!fallbackAdSeen && now - lastFallbackCheck < 1000) return false;
+    lastFallbackCheck = now;
+    fallbackAdSeen = detectAdByElements(player);
+    return fallbackAdSeen;
+  }
+
+  function detectAdByElements(player) {
     // Signal B: Skip button is present and visible
     const skipSelectors = [
       '.ytp-ad-skip-button-modern',
@@ -196,14 +248,22 @@
       if (el && isVisible(el)) return true;
     }
 
-    // Signal C: "Sponsored" indicator or ad badge with visible content
-    const adBadge = player.querySelector('.ytp-ad-badge, .ytp-ad-simple-ad-badge');
-    if (adBadge && isVisible(adBadge)) return true;
-
-    // Signal D: Ad text countdown / remaining
-    const adText = player.querySelector('.ytp-ad-text, .ytp-ad-duration-remaining');
-    if (adText && isVisible(adText) && (adText.textContent || '').trim().length > 0) {
-      return true;
+    // Signal C: visible ad-specific controls used by current YouTube builds.
+    const adSignals = [
+      '.video-ads',
+      '.ytp-ad-module',
+      '.ytp-ad-player-overlay-layout',
+      '.ytp-ad-persistent-progress-bar-container',
+      '.ytp-ad-badge',
+      '.ytp-ad-simple-ad-badge',
+      '.ytp-ad-preview-container',
+      '.ytp-ad-button',
+      '.ytp-ad-text',
+      '.ytp-ad-duration-remaining'
+    ];
+    for (const sel of adSignals) {
+      const el = player.querySelector(sel);
+      if (el && isVisible(el)) return true;
     }
 
     return false;
@@ -226,22 +286,44 @@
   function bypassAntiAdblockDialog() {
     if (!config.enabled || !config.bypassPopup) return;
 
-    const dialogs = document.querySelectorAll(
-      'ytd-enforcement-message-view-model, tp-yt-paper-dialog:has(ytd-enforcement-message-view-model), ' +
-      'yt-playability-error-supported-renderers:has(#container.ytd-enforcement-message-view-model)'
+    const now = Date.now();
+    if (now - lastDialogCheck < 1000) return;
+    lastDialogCheck = now;
+
+    // Keep selectors simple and inspect nested nodes separately. A single
+    // unsupported :has() selector used to throw and stop processAds entirely.
+    const dialogs = new Set(
+      document.querySelectorAll('ytd-enforcement-message-view-model')
     );
 
-    if (dialogs.length > 0) {
-      dialogs.forEach((dialog) => {
-        const dismissBtn = dialog.querySelector('#dismiss-button, button[aria-label="Close"], yt-button-renderer button');
-        if (dismissBtn) {
-          dismissBtn.click();
-        } else {
-          dialog.remove();
-        }
-      });
+    document.querySelectorAll('tp-yt-paper-dialog').forEach((dialog) => {
+      if (dialog.querySelector('ytd-enforcement-message-view-model')) {
+        dialogs.add(dialog);
+      }
+    });
 
-      document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach((el) => el.remove());
+    document.querySelectorAll('yt-playability-error-supported-renderers').forEach((renderer) => {
+      if (renderer.querySelector('ytd-enforcement-message-view-model, #container.ytd-enforcement-message-view-model')) {
+        dialogs.add(renderer);
+      }
+    });
+
+    if (dialogs.size > 0) {
+      // Never delete the pop-up or its backdrop. While YouTube's overlay is
+      // open it holds a page-wide scroll lock, released only when the overlay
+      // closes. Deleting it skipped that, leaving scrolling blocked for the
+      // life of the tab. The MAIN-world script closes it through YouTube's
+      // own API; here we only press the pop-up's own close button.
+      window.dispatchEvent(new CustomEvent('cleantube-close-enforcement'));
+      dialogs.forEach((dialog) => {
+        if (dialog.tagName === 'YT-PLAYABILITY-ERROR-SUPPORTED-RENDERERS') {
+          // In-player error panel, not an overlay: no scroll lock involved.
+          dialog.remove();
+          return;
+        }
+        const dismissBtn = dialog.querySelector('#dismiss-button button, #dismiss-button, button[aria-label="Close"]');
+        if (dismissBtn) dismissBtn.click();
+      });
 
       const video = getVideo();
       if (video && video.paused) {
@@ -275,7 +357,7 @@
   // Main ad handling loop
   function processAds() {
     if (!config.enabled) {
-      if (isHandlingAd) restoreNormalPlayback();
+      isHandlingAd = false;
       return;
     }
 
@@ -288,11 +370,6 @@
     if (adActive && video) {
       if (!isHandlingAd) {
         isHandlingAd = true;
-        // Save user's original playback settings
-        if (video.playbackRate && video.playbackRate <= 4.0) {
-          userPlaybackRate = video.playbackRate;
-        }
-        userWasMuted = video.muted;
         reportAdBlocked();
       }
 
@@ -304,52 +381,8 @@
         findAndClickSkipButton();
       }
 
-      // Fast-forward & mute the ad
-      if (config.fastForward) {
-        // Mute ad audio
-        if (!video.muted) {
-          video.muted = true;
-        }
-
-        // Accelerate to 16x speed
-        try {
-          video.playbackRate = 16.0;
-        } catch (e) {
-          try { video.playbackRate = 8.0; } catch (e2) {}
-        }
-
-        // Fast-forward near end so YouTube finishes the ad segment cleanly without freezing
-        if (isFinite(video.duration) && video.duration > 0.5) {
-          if (video.currentTime < video.duration - 0.2) {
-            video.currentTime = video.duration - 0.2;
-          }
-        }
-
-        // Keep video playing so the ad finishes and transitions smoothly
-        if (video.paused) {
-          video.play().catch(() => {});
-        }
-      }
     } else if (isHandlingAd) {
-      // Ad has finished, restore normal playback
-      restoreNormalPlayback();
-    }
-  }
-
-  // Restore user playback state after ad finishes
-  function restoreNormalPlayback() {
-    isHandlingAd = false;
-    const video = getVideo();
-    if (video) {
-      if (video.playbackRate > 4.0 || video.playbackRate === 16.0) {
-        video.playbackRate = userPlaybackRate || 1.0;
-      }
-      if (!userWasMuted && video.muted) {
-        video.muted = false;
-      }
-      if (video.paused) {
-        video.play().catch(() => {});
-      }
+      isHandlingAd = false;
     }
   }
 
@@ -357,42 +390,62 @@
   function setup() {
     initConfig();
 
-    // Check every 50ms for instant reaction
-    setInterval(() => {
-      processAds();
-    }, 50);
+    let processScheduled = false;
+    const scheduleProcessAds = () => {
+      if (processScheduled) return;
+      processScheduled = true;
+      setTimeout(() => {
+        processScheduled = false;
+        processAds();
+      }, 0);
+    };
 
-    // Watch DOM mutations
-    const observer = new MutationObserver(() => {
-      processAds();
-    });
+    // Keep the fallback responsive without observing YouTube's entire page.
+    // The player is the only subtree whose mutations affect ad playback.
+    let playerObserver = null;
+    let observedPlayer = null;
+    function observePlayer() {
+      const player = document.querySelector('#movie_player') ||
+                     document.querySelector('.html5-video-player');
+      if (player === observedPlayer) return;
 
-    const target = document.body || document.documentElement;
-    if (target) {
-      observer.observe(target, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['class', 'src']
-      });
+      if (playerObserver) playerObserver.disconnect();
+      playerObserver = null;
+      observedPlayer = player;
+
+      if (player) {
+        playerObserver = new MutationObserver(scheduleProcessAds);
+        playerObserver.observe(player, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class', 'src']
+        });
+      }
     }
+
+    observePlayer();
+    setInterval(() => {
+      observePlayer();
+      scheduleProcessAds();
+    }, 250);
+
+    // YouTube is a single-page app. Re-check the new player after internal
+    // navigation so replaced video elements cannot retain stale state.
+    window.addEventListener('yt-navigate-finish', () => {
+      isHandlingAd = false;
+      lastReportedTime = 0;
+      observePlayer();
+      attachVideoListeners();
+      scheduleProcessAds();
+    });
 
     // Attach to video element events
     function attachVideoListeners() {
       const video = getVideo();
       if (video && !video.__cleantube_attached) {
         video.__cleantube_attached = true;
-        video.addEventListener('timeupdate', processAds);
-        video.addEventListener('ratechange', () => {
-          if (!isHandlingAd && video.playbackRate <= 4.0) {
-            userPlaybackRate = video.playbackRate;
-          }
-        });
-        video.addEventListener('volumechange', () => {
-          if (!isHandlingAd) {
-            userWasMuted = video.muted;
-          }
-        });
+        video.addEventListener('timeupdate', scheduleProcessAds);
       }
     }
 

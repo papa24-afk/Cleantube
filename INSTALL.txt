@@ -1,0 +1,19 @@
+CleanTube v1.1.33 — installation
+
+This ZIP is a browser extension package, not an installer executable.
+
+1. Extract this ZIP to a normal folder. Do not select the ZIP file itself.
+2. Open one of these pages:
+   - Microsoft Edge: edge://extensions
+   - Google Chrome: chrome://extensions
+   - Brave: brave://extensions
+3. Turn on Developer mode.
+4. Click Load unpacked.
+5. Select the extracted folder containing manifest.json.
+6. Open a new YouTube tab. If YouTube was already open, reload that tab.
+
+Keep the extracted folder in place. The browser loads the extension from that
+folder; deleting or moving it will disable the extension.
+
+If the browser says the manifest is missing, select the inner folder that
+directly contains manifest.json, not the ZIP and not its parent folder.

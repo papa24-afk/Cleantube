@@ -1,4 +1,4 @@
-# CleanTube - Ad Blocker for YouTube™ (Manifest V3) v1.1.2
+# CleanTube - Ad Blocker for YouTube™ (Manifest V3) v1.1.33
 
 A fast, lightweight, and modern browser extension designed to block, skip, and accelerate ads on YouTube™ without breaking video playback or triggering ad-block detection walls.
 
@@ -26,7 +26,7 @@ A fast, lightweight, and modern browser extension designed to block, skip, and a
 ## 📂 Project Structure
 
 ```text
-yt ads blocker/
+Cleantube/
 ├── manifest.json         # Manifest V3 extension configuration
 ├── rules.json            # DeclarativeNetRequest network blocking rules
 ├── background.js         # Service worker for stats, badges & rulesets
@@ -61,10 +61,8 @@ This extension works on **Google Chrome**, **Microsoft Edge**, **Brave**, **Oper
 
 ### Step 3: Load Unpacked Extension
 1. Click the **Load unpacked** button in the top-left toolbar.
-2. In the folder picker window, select this directory:
-   ```
-   c:\Users\user\Downloads\yt ads blocker
-   ```
+2. In the folder picker window, select the cloned `Cleantube` directory —
+   the folder that contains `manifest.json`, `background.js`, and `popup/`.
 3. Click **Select Folder**.
 
 ### Step 4: Pin and Enjoy

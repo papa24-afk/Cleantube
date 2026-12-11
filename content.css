@@ -8,9 +8,7 @@ ytd-masthead-ad-v3-renderer,
 ytd-ad-slot-renderer,
 #masthead-ad-text,
 ytd-banner-promo-renderer,
-ytd-statement-banner-renderer,
-#top-container.ytd-rich-grid-renderer:has(ytd-ad-slot-renderer),
-ytd-rich-section-renderer:has(ytd-ad-slot-renderer) {
+ytd-statement-banner-renderer {
   display: none !important;
   visibility: hidden !important;
   height: 0 !important;
@@ -21,9 +19,30 @@ ytd-rich-section-renderer:has(ytd-ad-slot-renderer) {
 }
 
 /* 2. Video Player Overlays, Banners & Interstitials */
+#movie_player.ad-showing,
+#movie_player.ad-interrupting {
+  visibility: visible !important;
+  background: #000 !important;
+  pointer-events: none !important;
+}
+
+/* Keep the player frame in the layout while the ad media is being skipped.
+   Hiding the whole player makes the page flash white during YouTube's ad
+   transition and looks like a broken scroll. */
+#movie_player.ad-showing video,
+#movie_player.ad-interrupting video,
+#movie_player[data-cleantube-ad-active="true"] video,
+#movie_player.ad-showing .ytp-chrome-bottom,
+#movie_player.ad-showing .ytp-chrome-top,
+#movie_player.ad-interrupting .ytp-chrome-bottom,
+#movie_player.ad-interrupting .ytp-chrome-top,
+#movie_player[data-cleantube-ad-active="true"] .ytp-chrome-bottom,
+#movie_player[data-cleantube-ad-active="true"] .ytp-chrome-top {
+  visibility: hidden !important;
+}
+
 .ytp-ad-action-interstitial-background-container,
 .ytp-ad-action-interstitial,
-.ytp-ad-overlay-container,
 .ytp-ad-message-container,
 .ytp-ad-text-overlay,
 .ytp-ad-image-overlay,
@@ -33,26 +52,44 @@ ytd-rich-section-renderer:has(ytd-ad-slot-renderer) {
 .ytp-ad-info-dialog-container,
 #player-ads,
 #panels > ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
-ytd-engagement-panel-section-list-renderer:has(ytd-ads-engagement-panel-content-renderer) {
+ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"] {
   display: none !important;
   visibility: hidden !important;
   opacity: 0 !important;
   pointer-events: none !important;
 }
 
-/* Ensure the Skip button is always visible, clickable, and raised to top */
-.ytp-ad-skip-button-slot,
-.ytp-ad-skip-button-container,
-.ytp-ad-skip-button-modern,
-.ytp-skip-ad-button,
-.ytp-ad-skip-button,
-[class*="skip-button"],
-[class*="skip-ad-button"] {
-  display: flex !important;
-  visibility: visible !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  z-index: 2147483647 !important;
+/* In-player ad layer (video ads, "Sponsored" image cards with a countdown,
+   "Visit site" buttons). Only while YouTube says an ad is showing, so the
+   normal player UI is never affected. */
+#movie_player.ad-showing .video-ads,
+#movie_player.ad-showing .ytp-ad-module,
+#movie_player.ad-showing .ytp-ad-player-overlay,
+#movie_player.ad-showing .ytp-ad-player-overlay-layout,
+#movie_player.ad-interrupting .video-ads,
+#movie_player.ad-interrupting .ytp-ad-module,
+#movie_player.ad-interrupting .ytp-ad-player-overlay-layout,
+#movie_player[data-cleantube-ad-active="true"] .video-ads,
+#movie_player[data-cleantube-ad-active="true"] .ytp-ad-module {
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+
+/* Skip controls are handled programmatically; never expose them to the user. */
+#movie_player.ad-showing .ytp-ad-skip-button-slot,
+#movie_player.ad-showing .ytp-ad-skip-button-container,
+#movie_player.ad-showing .ytp-ad-skip-button-modern,
+#movie_player.ad-showing .ytp-skip-ad-button,
+#movie_player.ad-showing .ytp-ad-skip-button,
+#movie_player.ad-interrupting .ytp-ad-skip-button-slot,
+#movie_player.ad-interrupting .ytp-ad-skip-button-container,
+#movie_player.ad-interrupting .ytp-ad-skip-button-modern,
+#movie_player.ad-interrupting .ytp-skip-ad-button,
+#movie_player.ad-interrupting .ytp-ad-skip-button {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* 3. In-Feed, Sidebar & Search Results Promoted Elements */
@@ -66,8 +103,6 @@ ytd-search-pyv-renderer,
 ytd-clarification-renderer,
 div#sparkles-container,
 #fulfilled-ad-slot,
-div[id*="ad-slot"],
-div[class*="ad-slot"],
 ytd-action-companion-ad-renderer {
   display: none !important;
   visibility: hidden !important;
@@ -76,32 +111,28 @@ ytd-action-companion-ad-renderer {
   padding: 0 !important;
 }
 
+/* Hiding only the ad inside a feed cell leaves an empty grid slot, which
+   shows up as a blank gap with the next video pushed sideways. Hide the
+   whole cell. Kept as a separate rule so browsers without :has() still
+   apply the rules above. */
+ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
+ytd-rich-item-renderer:has(ytd-in-feed-ad-layout-renderer),
+ytd-rich-section-renderer:has(ytd-ad-slot-renderer),
+ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+ytd-rich-section-renderer:has(ytd-banner-promo-renderer) {
+  display: none !important;
+}
+
 /* 4. Shorts Ad Cards */
-ytd-reel-video-renderer:has(ytd-ad-slot-renderer),
-ytd-reel-video-renderer:has(.ytd-in-feed-ad-layout-renderer),
-ytd-reel-video-renderer:has(#ad-badge),
 ytd-reel-video-renderer[is-ad] {
   display: none !important;
   visibility: hidden !important;
 }
 
 /* 5. Anti-Adblock Enforcement Modal & Backdrop Neutralization */
-ytd-enforcement-message-view-model,
-tp-yt-paper-dialog:has(ytd-enforcement-message-view-model),
-tp-yt-paper-dialog:has(#feedback.ytd-enforcement-message-view-model),
-yt-playability-error-supported-renderers:has(#container.ytd-enforcement-message-view-model) {
+ytd-enforcement-message-view-model {
   display: none !important;
   visibility: hidden !important;
   opacity: 0 !important;
   pointer-events: none !important;
-}
-
-/* Remove backdrop blur / overlay if anti-adblock modal triggers */
-tp-yt-iron-overlay-backdrop:has(+ tp-yt-paper-dialog ytd-enforcement-message-view-model) {
-  display: none !important;
-}
-
-/* Smooth layout correction when ads are hidden from rich grid */
-ytd-rich-item-renderer:has(ytd-ad-slot-renderer) {
-  display: none !important;
 }
