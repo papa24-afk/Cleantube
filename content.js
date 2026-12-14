@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const CLEAN_TUBE_BUILD = '1.1.33';
+  const CLEAN_TUBE_BUILD = '1.1.34';
 
   let config = {
     enabled: true,
@@ -282,6 +282,13 @@
     }
   }
 
+  function isDialogOpen(dialog) {
+    // The isolated world cannot read Polymer's `opened` property, but
+    // YouTube's overlay sets aria-hidden and display:none when it closes.
+    if (dialog.getAttribute('aria-hidden') === 'true') return false;
+    return dialog.getClientRects().length > 0;
+  }
+
   // Dismiss anti-adblock dialogs
   function bypassAntiAdblockDialog() {
     if (!config.enabled || !config.bypassPopup) return;
@@ -292,12 +299,14 @@
 
     // Keep selectors simple and inspect nested nodes separately. A single
     // unsupported :has() selector used to throw and stop processAds entirely.
-    const dialogs = new Set(
-      document.querySelectorAll('ytd-enforcement-message-view-model')
-    );
+    // Only act on a pop-up that is actually OPEN. Once closed, YouTube keeps
+    // the dialog in the page (hidden); treating that as a live pop-up used to
+    // re-run the bypass every second, and its video.play() then undid every
+    // pause the user made.
+    const dialogs = new Set();
 
     document.querySelectorAll('tp-yt-paper-dialog').forEach((dialog) => {
-      if (dialog.querySelector('ytd-enforcement-message-view-model')) {
+      if (dialog.querySelector('ytd-enforcement-message-view-model') && isDialogOpen(dialog)) {
         dialogs.add(dialog);
       }
     });

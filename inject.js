@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const CLEAN_TUBE_BUILD = '1.1.33';
+  const CLEAN_TUBE_BUILD = '1.1.34';
   if (window.__cleantube_injected === CLEAN_TUBE_BUILD) return;
   window.__cleantube_injected = CLEAN_TUBE_BUILD;
 

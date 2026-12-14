@@ -7,7 +7,7 @@
 **A fast, lightweight Manifest V3 browser extension that prunes ad payloads, auto-skips video ads, fast-forwards unskippable segments, and cleans YouTube's UI without triggering anti-adblock walls.**
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.1.33-E62117?style=for-the-badge" alt="Version 1.1.33" />
+  <img src="https://img.shields.io/badge/version-1.1.34-E62117?style=for-the-badge" alt="Version 1.1.34" />
   <img src="https://img.shields.io/badge/Manifest-V3-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Manifest V3" />
   <img src="https://img.shields.io/badge/Browsers-Chrome%20%7C%20Edge%20%7C%20Brave%20%7C%20Opera-24292F?style=for-the-badge" alt="Chromium Browsers" />
 </p>
